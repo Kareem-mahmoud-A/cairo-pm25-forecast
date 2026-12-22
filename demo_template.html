@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cairo PM2.5, 24 hours ahead</title>
+<style>
+  :root { --ink:#14161a; --muted:#5b6470; --line:#e6e3dc; --bg:#fbfaf7; --accent:#0f766e; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 900px; margin:0 auto; padding:38px 20px 60px; }
+  h1 { font-size:26px; margin:0 0 6px; letter-spacing:-0.01em; }
+  p.lede { color:var(--muted); margin:0 0 22px; max-width:65ch; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:18px; }
+  canvas { width:100%; height:320px; display:block; }
+  .controls { display:flex; gap:14px; align-items:center; flex-wrap:wrap; margin:16px 0 6px; }
+  input[type=range] { flex:1 1 260px; }
+  .label { color:var(--muted); font-size:14px; }
+  table { border-collapse:collapse; margin-top:16px; font-size:14px; }
+  th, td { text-align:right; padding:6px 12px; border-bottom:1px solid var(--line); }
+  th:first-child, td:first-child { text-align:left; color:var(--muted); font-weight:400; }
+  .legend { display:flex; gap:18px; font-size:13px; color:var(--muted); margin-top:10px; flex-wrap:wrap; }
+  .swatch { display:inline-block; width:14px; height:3px; vertical-align:middle; margin-right:6px; }
+  .note { color:var(--muted); font-size:13px; margin-top:20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>What will Cairo's air be tomorrow?</h1>
+  <p class="lede">PM2.5 24 hours ahead, every hour of 2024, from three forecasts trained on
+  2022-2023. Move the slider to look at any fortnight of the test year; the table below
+  recomputes the error for whatever window you are looking at.</p>
+
+  <div class="card">
+    <canvas id="chart" width="1700" height="640"></canvas>
+    <div class="legend">
+      <span><span class="swatch" style="background:#14161a"></span>what happened</span>
+      <span><span class="swatch" style="background:#9aa3ad"></span>persistence</span>
+      <span><span class="swatch" style="background:#0f766e"></span>ridge</span>
+      <span><span class="swatch" style="background:#b45309"></span>GRU</span>
+    </div>
+    <div class="controls">
+      <span class="label" id="window-label"></span>
+      <input type="range" id="slider" min="0" max="100" value="0">
+    </div>
+    <table id="errors"></table>
+  </div>
+
+  <p class="note">These are CAMS grid values for central Cairo, not a street sensor. The models
+  predict the change from the current reading rather than the level, which is the only reason
+  the GRU beats persistence at all. Autumn is where both models lose to doing nothing.</p>
+</main>
+
+<script>
+const DATA = __DATA__;
+const WINDOW = 24 * 14;              // two weeks per view
+const start = new Date(DATA.start.replace(" ", "T") + ":00");
+const n = DATA.actual.length;
+const maxStart = Math.max(0, n - WINDOW);
+
+const slider = document.getElementById("slider");
+slider.max = Math.floor(maxStart / 24);
+
+function stamp(index) {
+  const t = new Date(start.getTime() + index * 3600 * 1000);
+  return t.toISOString().slice(0, 10);
+}
+
+function seriesFor(name, from, to) {
+  return DATA[name].slice(from, to);
+}
+
+function mae(predicted, actual) {
+  let sum = 0, count = 0;
+  for (let i = 0; i < actual.length; i++) {
+    if (predicted[i] === null || actual[i] === null) continue;
+    sum += Math.abs(predicted[i] - actual[i]);
+    count++;
+  }
+  return count ? sum / count : null;
+}
+
+function draw(from, to) {
+  const canvas = document.getElementById("chart");
+  const ctx = canvas.getContext("2d");
+  const w = canvas.width, h = canvas.height, pad = 44;
+  ctx.clearRect(0, 0, w, h);
+
+  const actual = seriesFor("actual", from, to);
+  const values = actual.filter(v => v !== null);
+  const top = Math.ceil(Math.max(...values) / 10) * 10 + 5;
+
+  const x = i => pad + (w - pad * 1.4) * i / (actual.length - 1);
+  const y = v => h - pad - (h - pad * 1.8) * v / top;
+
+  // gridlines and axis labels
+  ctx.strokeStyle = "#e6e3dc"; ctx.fillStyle = "#5b6470"; ctx.font = "18px system-ui";
+  for (let v = 0; v <= top; v += Math.max(10, Math.round(top / 4))) {
+    ctx.beginPath(); ctx.moveTo(pad, y(v)); ctx.lineTo(w - 12, y(v)); ctx.stroke();
+    ctx.fillText(String(v), 6, y(v) + 6);
+  }
+
+  const lines = [
+    ["persistence", "#9aa3ad", 2, [6, 6]],
+    ["ridge", "#0f766e", 3, []],
+    ["gru", "#b45309", 3, []],
+    ["actual", "#14161a", 3.5, []],
+  ];
+  for (const [name, colour, width, dash] of lines) {
+    const values = seriesFor(name, from, to);
+    ctx.beginPath(); ctx.strokeStyle = colour; ctx.lineWidth = width;
+    ctx.setLineDash(dash);
+    let started = false;
+    for (let i = 0; i < values.length; i++) {
+      if (values[i] === null) { started = false; continue; }
+      if (!started) { ctx.moveTo(x(i), y(values[i])); started = true; }
+      else ctx.lineTo(x(i), y(values[i]));
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+
+function render() {
+  const from = Number(slider.value) * 24;
+  const to = Math.min(n, from + WINDOW);
+  draw(from, to);
+  document.getElementById("window-label").textContent =
+    stamp(from) + " to " + stamp(to - 1);
+
+  const actual = seriesFor("actual", from, to);
+  const rows = ["persistence", "ridge", "gru"].map(name => {
+    const value = mae(seriesFor(name, from, to), actual);
+    return `<tr><td>${name}</td><td>${value === null ? "-" : value.toFixed(2)}</td></tr>`;
+  }).join("");
+  document.getElementById("errors").innerHTML =
+    "<tr><th>forecast</th><th>mean absolute error (µg/m³)</th></tr>" + rows;
+}
+
+slider.addEventListener("input", render);
+render();
+</script>
+</body>
+</html>

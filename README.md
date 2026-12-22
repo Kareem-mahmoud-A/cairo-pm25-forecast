@@ -4,6 +4,9 @@ Three years of hourly PM2.5 for central Cairo, 2022-2024. The question is the on
 an air-quality dashboard actually asks: **what will PM2.5 be 24 hours from now, and
 is a model worth the trouble compared with just repeating today's reading?**
 
+**Live demo:** <https://kareem-mahmoud-a.github.io/cairo-pm25-forecast/> - every hour of
+2024, with a slider to inspect any fortnight and the error recomputed for the window.
+
 Short answer: barely. The best model beats persistence by **3.3%** on mean absolute
 error, and it loses in two of the four seasons. The interesting part is where.
 
@@ -92,6 +95,7 @@ exactly the kind of result a project should report rather than bury.
 | `metrics.json` | All the numbers, including the seasonal breakdown |
 | `forecast.csv` | Every test hour of 2024: actual, persistence, ridge, GRU |
 | `ridge.joblib`, `gru.pt` | The two saved models |
+| `build_demo.py`, `demo_template.html`, `index.html` | The demo page and the script that fills it in |
 | `forecast-window.png`, `scatter.png`, `skill-by-season.png` | The charts |
 
 ## Run it
