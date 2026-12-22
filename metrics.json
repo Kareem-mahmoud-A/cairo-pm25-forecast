@@ -1,0 +1,75 @@
+{
+  "hours_total": 26304,
+  "train_hours": 17472,
+  "test_hours": 8760,
+  "horizon_hours": 24,
+  "test_mean_pm25": 23.68642694063927,
+  "results": [
+    {
+      "model": "persistence (tomorrow = now)",
+      "mae": 6.594280821917808,
+      "rmse": 10.20932641707625,
+      "r2": 0.20253705276916334,
+      "skill_vs_persistence": 0.0
+    },
+    {
+      "model": "last 24h average",
+      "mae": 7.751223363774734,
+      "rmse": 11.341304999247894,
+      "r2": 0.015892833560253727,
+      "skill_vs_persistence": -0.17544635618360793
+    },
+    {
+      "model": "climatology by hour of day",
+      "mae": 9.128721069170556,
+      "rmse": 11.54762264439207,
+      "r2": -0.020238014295385076,
+      "skill_vs_persistence": -0.3843391441306043
+    },
+    {
+      "model": "ridge regression",
+      "mae": 6.619269606332505,
+      "rmse": 9.134730608000599,
+      "r2": 0.3615780318823666,
+      "skill_vs_persistence": -0.0037894631862871453
+    },
+    {
+      "model": "GRU (48h lookback)",
+      "mae": 6.376093864440918,
+      "rmse": 9.359390080460514,
+      "r2": 0.3256457448005676,
+      "skill_vs_persistence": 0.03308730146154659
+    }
+  ],
+  "seasonal_skill": [
+    {
+      "season": "winter",
+      "hours": 2160,
+      "model_mae": 9.500666847622375,
+      "persistence_mae": 10.834444444444445,
+      "skill": 0.1231053058291317
+    },
+    {
+      "season": "spring",
+      "hours": 2208,
+      "model_mae": 7.199811111043308,
+      "persistence_mae": 7.250905797101449,
+      "skill": 0.0070466625119535165
+    },
+    {
+      "season": "summer",
+      "hours": 2208,
+      "model_mae": 4.062765386062166,
+      "persistence_mae": 3.789085144927536,
+      "skill": -0.07222858042686298
+    },
+    {
+      "season": "autumn",
+      "hours": 2184,
+      "model_mae": 5.767212662545574,
+      "persistence_mae": 4.5728937728937735,
+      "skill": -0.2611735476409336
+    }
+  ],
+  "best_model": "GRU (48h lookback)"
+}
