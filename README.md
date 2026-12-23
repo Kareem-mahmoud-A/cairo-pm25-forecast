@@ -4,6 +4,10 @@ Three years of hourly PM2.5 for central Cairo, 2022-2024. The question is the on
 an air-quality dashboard actually asks: **what will PM2.5 be 24 hours from now, and
 is a model worth the trouble compared with just repeating today's reading?**
 
+![The forecast page: three forecasts against what actually happened, with the error recomputed for the chosen window.](https://kareem-mahmoud-a.github.io/shot-pm25.png)
+
+*The forecast page, recomputing the error for whatever fortnight you pick.*
+
 **Live demo:** <https://kareem-mahmoud-a.github.io/cairo-pm25-forecast/> - every hour of
 2024, with a slider to inspect any fortnight and the error recomputed for the window.
 
