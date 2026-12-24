@@ -473,7 +473,7 @@ function drawChart(){
   const s = series();
   const { ctx, w, h } = fit();
   ctx.clearRect(0, 0, w, h);
-  const padL = 44, padR = 14, padT = 26, padB = 30;
+  const padL = 44, padR = 14, padT = 18, padB = 46;
   const iw = w - padL - padR, ih = h - padT - padB;
   if (!s || s.last < 0){
     ctx.fillStyle = "#6a747d"; ctx.font = "14px system-ui, sans-serif";
@@ -489,6 +489,8 @@ function drawChart(){
 
   // day bands
   const days = [...new Set(s.times.map((t) => t.slice(0, 10)))];
+  const WD = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+  const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
   ctx.font = "11px system-ui, sans-serif";
   days.forEach((day, k) => {
     const first = s.times.findIndex((t) => t.startsWith(day));
@@ -498,9 +500,32 @@ function drawChart(){
       ctx.fillStyle = "rgba(13,90,88,0.035)";
       ctx.fillRect(x0, padT, Math.max(2, iw / days.length), ih);
     }
-    ctx.fillStyle = "#6a747d";
-    const label = new Date(day + "T12:00:00").toLocaleDateString(undefined, { weekday:"short", day:"numeric" });
-    ctx.fillText(label, Math.min(x0 + 4, w - padR - 40), padT - 10);
+    // day boundary
+    if (k > 0){
+      ctx.strokeStyle = "#e0dbcf"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(Math.round(x0) + .5, padT); ctx.lineTo(Math.round(x0) + .5, padT + ih); ctx.stroke();
+    }
+    const d = new Date(day + "T12:00:00");
+    const label = WD[d.getDay()] + " " + d.getDate() + " " + MON[d.getMonth()];
+    ctx.fillStyle = "#3d474f";
+    const tw = ctx.measureText(label).width;
+    const lx = Math.min(Math.max(x0 + 4, padL), w - padR - tw);
+    ctx.fillText(label, lx, padT + ih + 30);
+  });
+
+  // hour ticks and labels
+  const step = w < 560 ? 12 : 6;
+  ctx.font = "10px ui-monospace, monospace";
+  s.times.forEach((t, i) => {
+    const hh = Number(t.slice(11, 13));
+    if (hh % step !== 0) return;
+    const px = Math.round(x(i)) + .5;
+    ctx.strokeStyle = "#e8e3d8"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(px, padT + ih); ctx.lineTo(px, padT + ih + 5); ctx.stroke();
+    const lbl = (hh < 10 ? "0" : "") + hh;
+    const tw = ctx.measureText(lbl).width;
+    ctx.fillStyle = "#8a9299";
+    ctx.fillText(lbl, Math.min(Math.max(px - tw / 2, padL), w - padR - tw), padT + ih + 16);
   });
 
   // grid
@@ -521,10 +546,15 @@ function drawChart(){
     ctx.strokeStyle = "#b9b2a4"; ctx.setLineDash([3, 3]);
     ctx.beginPath(); ctx.moveTo(edgeX + .5, padT); ctx.lineTo(edgeX + .5, padT + ih); ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = "#6a747d"; ctx.font = "11px system-ui, sans-serif";
-    const txt = "forecast ends";
+    ctx.font = "600 10.5px system-ui, sans-serif";
+    const txt = "CAMS forecast ends";
     const tw = ctx.measureText(txt).width;
-    ctx.fillText(txt, Math.min(edgeX + 6, w - padR - tw - 2), padT + 14);
+    const bx = Math.min(edgeX + 7, w - padR - tw - 12);
+    ctx.fillStyle = "#fbf9f4";
+    ctx.fillRect(bx - 4, padT + 4, tw + 8, 17);
+    ctx.strokeStyle = "#d9d3c7"; ctx.setLineDash([]); ctx.strokeRect(bx - 4.5, padT + 3.5, tw + 9, 18);
+    ctx.fillStyle = "#6a747d";
+    ctx.fillText(txt, bx, padT + 16.5);
     ctx.restore();
   }
 
