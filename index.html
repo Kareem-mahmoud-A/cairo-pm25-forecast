@@ -1,690 +1,455 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cairo air — a live PM2.5 forecast</title>
-<meta name="description" content="Hourly PM2.5 for Cairo from the CAMS forecast, with the forecast edge shown honestly and a separate, offline score of a model trained on 2024 data.">
+<title>Cairo PM2.5 — Live Forecast and Model Check</title>
+<meta name="description" content="Hourly PM2.5 for Cairo from the CAMS forecast, with the WHO 24-hour guideline drawn across it and a separate offline score of a model trained on 2024 data.">
+<meta property="og:title" content="Cairo PM2.5 — Live Forecast and Model Check">
+<meta property="og:description" content="Live CAMS forecast for Cairo, and a held-out evaluation that never touches the live chart.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2356606B'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23E0A44A'/%3E%3Cpath d='M6 22h20M9 26h14' stroke='%23D8DCE0' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
-  :root{
-    --paper:#f1f6f8;
-    --paper-2:#ffffff;
-    --ink:#0c222e;
-    --ink-2:#3b5563;
-    --muted:#5a7585;
-    --rule:#d4e2e8;
-    --rule-2:#e7f0f4;
-    --accent:#0e7490;
-    --accent-soft:#e0f2fe;
-    --warm:#d97706;
-    --bad:#dc2626;
-    --good:#15803d;
-    --shadow:0 1px 2px rgba(12,34,46,.05),0 6px 18px -12px rgba(12,34,46,.22);
-    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-    --serif:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-    --sans:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
-  }
-  *{box-sizing:border-box}
-  html{-webkit-text-size-adjust:100%}
-  body{
-    margin:0;background:var(--paper);color:var(--ink);
-    font:14.5px/1.6 var(--sans);
-    -webkit-font-smoothing:antialiased;
-  }
-  a{color:var(--accent);text-underline-offset:2px}
-  .wrap{max-width:1180px;margin:0 auto;padding:0 24px}
-
-  /* masthead */
-  .mast{background:#0b2836;color:#f0f9ff;border-bottom:1px solid rgba(255,255,255,.1);box-shadow:var(--shadow)}
-  .mast .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:16px;padding-bottom:16px;flex-wrap:wrap}
-  .brand{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
-  .brand b{font:800 19px/1 var(--sans);letter-spacing:-.02em;color:#fff}
-  .brand span{color:#7dd3fc;font-size:11.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase}
-  .controls{display:flex;align-items:center;gap:10px}
-  .pill{font:600 11px/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;padding:6px 11px;border-radius:999px;border:1px solid rgba(255,255,255,.18);color:#e0f2fe;background:rgba(255,255,255,.08);white-space:nowrap}
-  .pill.live{border-color:rgba(34,197,94,.45);background:rgba(34,197,94,.16);color:#86efac}
-  .pill.stale{border-color:rgba(245,158,11,.45);background:rgba(245,158,11,.16);color:#fde68a}
-  .pill.off{border-color:rgba(239,68,68,.45);background:rgba(239,68,68,.16);color:#fca5a5}
-  button{font:inherit}
-  .btn{
-    appearance:none;border:1px solid #0ea5e9;background:#0284c7;color:#fff;
-    padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer
-  }
-  .btn:hover{background:#0369a1}
-  .btn:disabled{opacity:.55;cursor:progress}
-  .btn.ghost{background:transparent;color:var(--ink);border-color:var(--rule)}
-  .btn.ghost:hover{background:var(--paper-2)}
-
-  /* hero */
-  .hero{padding:24px 0 8px}
-  .hero .wrap{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:18px;align-items:stretch}
-  .hero .wrap>div{background:var(--paper-2);border:1px solid var(--rule);border-top:3px solid var(--accent);border-radius:12px;padding:20px 22px;box-shadow:var(--shadow)}
-  .eyebrow{font:700 11px/1.2 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
-  .reading{display:flex;align-items:baseline;gap:10px;margin:10px 0 4px}
-  .reading .v{font:800 clamp(54px,8vw,82px)/.95 var(--sans);letter-spacing:-.035em;font-variant-numeric:tabular-nums;color:var(--ink)}
-  .reading .u{font:600 14px/1 var(--sans);color:var(--muted)}
-  .bandline{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px}
-  .tag{font:600 12px/1.3 var(--sans);padding:5px 10px;border-radius:999px;border:1px solid var(--rule);background:var(--paper);color:var(--ink-2)}
-  .tag.ok{background:#dcfce7;border-color:#bbf7d0;color:#15803d}
-  .tag.warn{background:#fef3c7;border-color:#fde68a;color:#b45309}
-  .tag.bad{background:#fee2e2;border-color:#fecaca;color:#b91c1c}
-  .stamp{font:12.5px/1.4 var(--sans);color:var(--muted);margin-top:10px}
-  .facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px;margin:0;border-top:1px solid var(--rule)}
-  .facts div{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--rule-2)}
-  .facts dt{color:var(--ink-2);font-size:13.5px;font-weight:500}
-  .facts dd{margin:0;font:600 14px/1.5 var(--mono);font-variant-numeric:tabular-nums;color:var(--ink)}
-  .note{font-size:13px;color:var(--muted);margin:12px 0 0;max-width:52ch}
-
-  /* banner */
-  .banner{margin:16px auto 0;max-width:1180px;padding:0 24px}
-  .banner .inner{border:1px solid #fecaca;background:#fef2f2;color:#991b1b;padding:13px 16px;border-radius:10px;font-size:13.5px}
-  .banner .inner.info{border-color:#fde68a;background:#fffbeb;color:#92400e}
-  .banner .inner b{font-weight:700}
-  .banner .inner .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px}
-
-  /* sections */
-  section{padding:22px 0;border-top:0}
-  section .wrap{background:var(--paper-2);border:1px solid var(--rule);border-radius:12px;padding:22px 24px;box-shadow:var(--shadow)}
-  h2{font:700 20px/1.25 var(--sans);margin:0 0 8px;letter-spacing:-.02em;display:flex;gap:10px;align-items:center}
-  h2 .num{font:700 11px/1 var(--mono);color:var(--accent);background:var(--accent-soft);padding:4px 7px;border-radius:6px}
-  .lede{color:var(--ink-2);max-width:72ch;margin:0 0 18px;font-size:14.5px}
-  h3{font:700 14.5px/1.3 var(--sans);margin:0 0 6px}
-  p{margin:0 0 12px}
-
-  /* chart */
-  .chartcard{border:1px solid var(--rule);background:var(--paper-2);padding:18px 16px 8px;position:relative}
-  .chartwrap{position:relative}
-  canvas{display:block;width:100%;height:340px}
-  .legend{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:var(--ink-2);padding:10px 2px 6px;border-top:1px solid var(--rule-2);margin-top:8px}
-  .legend i{display:inline-block;width:22px;height:0;border-top:2px solid var(--accent);vertical-align:middle;margin-right:7px}
-  .legend i.dash{border-top-style:dashed;border-top-color:var(--warm)}
-  .legend i.edge{height:10px;border:0;background:repeating-linear-gradient(45deg,#ded8cb,#ded8cb 3px,transparent 3px,transparent 6px);width:16px;margin-right:7px}
-  .tip{position:absolute;pointer-events:none;background:#fffdf8;border:1px solid var(--rule);border-radius:2px;padding:7px 9px;font:12.5px/1.45 var(--sans);box-shadow:0 2px 10px rgba(20,26,31,.08);white-space:nowrap;transform:translate(-50%,-108%)}
-
-  /* tables */
-  table{width:100%;border-collapse:collapse;font-size:14.5px;margin-top:6px}
-  caption{text-align:left;color:var(--muted);font-size:13px;padding:0 0 8px}
-  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--rule-2)}
-  th{font:600 12px/1.3 var(--sans);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--rule)}
-  td.n,th.n{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
-  tbody tr:hover{background:#fbf9f4}
-  .scroll{overflow-x:auto}
-  .dimmer{color:var(--muted)}
-
-  /* layer cards */
-  .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
-  .card{border:1px solid var(--rule);background:var(--paper-2);padding:18px}
-  .card .k{font:12px/1 var(--mono);color:var(--muted);letter-spacing:.08em;text-transform:uppercase;display:block;margin-bottom:10px}
-  .card p{font-size:14px;color:var(--ink-2);margin:0 0 10px}
-  .card p:last-child{margin-bottom:0}
-  .card .src{font-size:12.5px;color:var(--muted);border-top:1px solid var(--rule-2);padding-top:10px;margin-top:12px}
-
-  /* seasonal bars */
-  .bars{display:grid;gap:12px;margin-top:18px}
-  .bar{display:grid;grid-template-columns:96px 1fr 84px;gap:12px;align-items:center;font-size:14px}
-  .track{position:relative;height:18px;background:var(--rule-2)}
-  .track .mid{position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--rule)}
-  .track .fill{position:absolute;top:0;bottom:0}
-  .track .fill.pos{background:var(--accent)}
-  .track .fill.neg{background:#c07a4a}
-  .bar .val{text-align:right;font-family:var(--mono);font-size:13px}
-
-  .method-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:36px}
-  @media (max-width:860px){.method-grid{grid-template-columns:1fr;gap:26px}}
-  ul.tight{margin:0 0 14px;padding-left:20px;color:var(--ink-2)}
-  ul.tight li{margin-bottom:7px}
-
-  footer{border-top:1px solid var(--rule);padding:28px 0 46px;color:var(--muted);font-size:13.5px}
-  footer p{margin:0 0 8px;max-width:80ch}
-  .skel{background:linear-gradient(90deg,#eee9de,#f7f4ec,#eee9de);background-size:200% 100%;animation:s 1.2s linear infinite;border-radius:2px;color:transparent!important}
-  @keyframes s{0%{background-position:0 0}100%{background-position:-200% 0}}
-
-  @media (max-width:860px){
-    .hero .wrap{grid-template-columns:1fr;gap:26px}
-    .cards{grid-template-columns:1fr}
-    canvas{height:280px}
-    section{padding:40px 0}
-    h2{font-size:23px}
-    .facts{grid-template-columns:1fr}
-  }
-  @media (prefers-reduced-motion:reduce){.skel{animation:none}}
+:root{
+  --ink:#1C2226; --muted:#5D6770; --faint:#8A939B;
+  --bg:#F4F5F4; --card:#FFFFFF; --line:#E0E3E2; --line2:#EDEFEE;
+  --slate:#56606B; --slate2:#8FA0AE; --ochre:#C98A2E; --amber:#E0A44A; --green:#3F7A5E; --red:#A8453A;
+  --side:#20272C; --side-2:#2A3238; --side-ink:#A5AEB6;
+  --r:10px; --shadow:0 1px 2px rgba(28,34,38,.05), 0 8px 24px -18px rgba(28,34,38,.35);
+  --sans:"Inter","Segoe UI",system-ui,-apple-system,sans-serif;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:linear-gradient(90deg,var(--side) 0 236px,var(--bg) 236px 100%);color:var(--ink);
+  font:13px/1.5 var(--sans);display:grid;grid-template-columns:236px minmax(0,1fr);min-height:100vh;-webkit-font-smoothing:antialiased}
+h1,h2{margin:0;font-weight:600;letter-spacing:-.01em}
+button,select{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer}
+.side{background:var(--side);color:var(--side-ink);position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:16px 12px 14px;gap:18px}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 6px 0}
+.brand .mk{width:30px;height:30px;border-radius:7px;background:#39434B;display:grid;place-items:center;flex:0 0 auto}
+.brand b{display:block;color:#F1F3F4;font-size:12.5px;font-weight:600;line-height:1.25}
+.brand span{display:block;font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:#8A939B;margin-top:2px}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav a{display:flex;align-items:center;gap:10px;padding:8px 9px;border-radius:7px;font-size:12.5px;color:var(--side-ink);text-decoration:none}
+.nav a svg{flex:0 0 auto;opacity:.8}
+.nav a:hover{background:var(--side-2);color:#F1F3F4}
+.nav a.on{background:var(--side-2);color:#F1F3F4;box-shadow:inset 2px 0 0 var(--amber)}
+.nav a.on svg{opacity:1;color:var(--amber)}
+.side .grow{flex:1 1 auto}
+.side .foot{font-size:10.5px;line-height:1.5;color:#8A939B;padding:12px 6px 0;border-top:1px solid #333B41}
+.side .foot a{color:#B7BFC6;text-decoration:none;border-bottom:1px solid #3D464D}
+.main{min-width:0;display:flex;flex-direction:column}
+.top{position:sticky;top:0;z-index:6;background:rgba(244,245,244,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);
+  padding:14px 26px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.top .ttl{min-width:0;margin-right:auto}
+.top h1{font-size:16.5px}
+.top p{margin:2px 0 0;font-size:11.5px;color:var(--muted)}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--muted)}
+.pill i{width:7px;height:7px;border-radius:50%;background:var(--faint);display:inline-block}
+.pill.live{color:#2F6B4F;border-color:#CBE2D5;background:#EEF6F1}.pill.live i{background:#3F7A5E}
+.pill.stale{color:#8A6520;border-color:#EDDCC0;background:#FBF4E7}.pill.stale i{background:#C98A2E}
+.pill.off{color:#8E3B32;border-color:#EED4D0;background:#FBEFED}.pill.off i{background:#A8453A}
+.btn{border:1px solid var(--line);background:#fff;border-radius:7px;padding:6px 12px;font-size:12px;font-weight:500}
+.btn:hover{border-color:#C9D0D4}
+.btn:focus-visible,.nav a:focus-visible{outline:2px solid var(--slate);outline-offset:2px}
+.wrap{padding:20px 26px 34px;display:flex;flex-direction:column;gap:14px}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 15px 13px;box-shadow:var(--shadow)}
+.kpi .hd{display:flex;align-items:center;gap:8px;color:var(--muted)}
+.kpi .hd svg{color:var(--slate);flex:0 0 auto}
+.kpi .hd span{font-size:10.5px;letter-spacing:.11em;text-transform:uppercase;font-weight:600}
+.kpi .v{font-size:26px;font-weight:600;margin-top:9px;line-height:1.1;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.kpi .v small{font-size:12px;font-weight:500;color:var(--muted);margin-left:4px}
+.kpi .ft{margin-top:7px;font-size:11px;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:15px 16px 13px;display:flex;flex-direction:column;min-width:0;box-shadow:var(--shadow)}
+.card>.hd{display:flex;align-items:baseline;gap:10px;margin-bottom:6px}
+.card>.hd h2{font-size:13.5px}
+.card>.hd .sub{font-size:11px;color:var(--muted);margin-left:auto;text-align:right}
+.chart{flex:1 1 auto;min-height:0}
+.s7{grid-column:span 7}.s5{grid-column:span 5}.s12{grid-column:span 12}
+.h-a{height:290px}.h-b{height:250px}
+.legend{display:flex;gap:14px;font-size:11px;color:var(--muted);margin-top:6px;flex-wrap:wrap}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.note{font-size:11px;color:var(--muted);margin-top:8px;line-height:1.45}
+.notice{border:1px solid #EDDCC0;background:#FBF4E7;color:#6F5320;border-radius:8px;padding:10px 12px;font-size:12px;line-height:1.45}
+.notice.bad{border-color:#EED4D0;background:#FBEFED;color:#7A332B}
+svg text{font-family:var(--sans);font-size:10.5px;fill:var(--muted)}
+svg .val{fill:var(--ink);font-weight:600}
+svg .lab{fill:var(--faint);font-size:10px}
+svg .grid line{stroke:var(--line2)}
+svg .axis{stroke:var(--line)}
+.tblwrap{overflow-x:auto;margin-top:6px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:right;font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:600;padding:0 8px 7px;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child{text-align:left}
+td{padding:7px 8px;border-bottom:1px solid var(--line2);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td:first-child{text-align:left}
+tr.best td{background:#F2F7F4;font-weight:600}
+.src{font-size:10.5px;color:var(--faint);line-height:1.5;padding:0 2px}
+.src a{color:var(--muted)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (max-width:1180px){
+  body{grid-template-columns:68px minmax(0,1fr);background:linear-gradient(90deg,var(--side) 0 68px,var(--bg) 68px 100%)}
+  .side{padding:14px 8px;align-items:center}
+  .brand .tx,.nav a span,.side .foot{display:none}
+  .nav a{justify-content:center;padding:9px}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .s5,.s7{grid-column:span 12}
+}
+@media (max-width:820px){
+  body{grid-template-columns:1fr;background:var(--bg)}
+  .side{position:static;height:auto;flex-direction:row;align-items:center;gap:10px;padding:9px 12px;overflow-x:auto}
+  .brand .tx{display:block}.brand span{display:none}
+  .nav{flex-direction:row;gap:2px}.nav a{padding:8px}
+  .side .grow,.side .foot{display:none}
+  .top{padding:12px 16px;gap:10px}
+  .top .ttl{flex:1 1 100%}
+  .wrap{padding:16px}
+  .h-a,.h-b{height:230px}
+  .kpi .v{font-size:23px}
+}
+@media (max-width:460px){.kpis{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
-
-<header class="mast">
-  <div class="wrap">
-    <div class="brand">
-      <b>Cairo air</b>
-      <span>PM2.5 forecast · Greater Cairo</span>
-    </div>
-    <div class="controls">
-      <span class="pill" id="status">Connecting</span>
-      <button class="btn" id="refresh" type="button">Refresh</button>
-    </div>
+<aside class="side">
+  <div class="brand">
+    <div class="mk"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="11" r="4" fill="#E0A44A"/><path d="M4 18h16M7 21h10" stroke="#D8DCE0" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+    <div class="tx"><b>Cairo PM2.5</b><span>Air quality</span></div>
   </div>
-</header>
+  <nav class="nav" aria-label="Sections">
+    <a href="#now" class="on" data-sec="now"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span>Now</span></a>
+    <a href="#hourly" data-sec="hourly"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 3 8-9"/></svg><span>Hourly</span></a>
+    <a href="#daily" data-sec="daily"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Daily</span></a>
+    <a href="#model" data-sec="model"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Model check</span></a>
+    <a href="#method" data-sec="method"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v.5M12 11v5"/></svg><span>Method</span></a>
+  </nav>
+  <div class="grow"></div>
+  <div class="foot">Forecast: CAMS via Open-Meteo, read in your browser.<br>Model scores: computed in the repo from 2024 hourly data.<br><a href="https://open-meteo.com/">open-meteo.com</a></div>
+</aside>
 
-<div class="banner" id="banner" hidden><div class="inner" id="banner-inner"></div></div>
+<div class="main">
+  <header class="top">
+    <div class="ttl"><h1>Cairo PM2.5</h1><p id="ctx">Hourly forecast from CAMS, WHO 24-hour guideline marked</p></div>
+    <span class="pill" id="status"><i></i>Connecting</span>
+    <span id="updated" style="font-size:11.5px;color:var(--muted)"></span>
+    <button class="btn" id="refresh" type="button">Refresh</button>
+  </header>
 
-<main>
-  <section class="hero">
-    <div class="wrap">
-      <div>
-        <div class="eyebrow">Right now · CAMS grid, Cairo cell</div>
-        <div class="reading"><span class="v" id="now-val">—</span><span class="u">µg/m³ PM2.5</span></div>
-        <div class="bandline">
-          <span class="tag" id="now-band">waiting for data</span>
-        </div>
-        <div class="stamp" id="now-time">Fetching the latest forecast…</div>
-      </div>
-      <div>
-        <dl class="facts" id="now-grid">
-          <div><dt>PM10</dt><dd>—</dd></div>
-          <div><dt>Dust</dt><dd>—</dd></div>
-          <div><dt>NO₂</dt><dd>—</dd></div>
-          <div><dt>Ozone</dt><dd>—</dd></div>
-        </dl>
-        <p class="note">These are the values of the CAMS forecast grid cell that covers Cairo, not readings from a ground station. The nearest reference monitor can easily differ, especially on dust days.</p>
-      </div>
-    </div>
-  </section>
+  <main class="wrap">
+    <div id="notice" hidden></div>
 
-  <section id="s-forecast">
-    <div class="wrap">
-      <h2><span class="num">01</span> How is Cairo&apos;s PM2.5 expected to change over the next 7 days vs the WHO limit?</h2>
-      <p class="lede" id="forecast-lede">Live hourly forecast from the Open-Meteo CAMS atmospheric model (not a ground sensor), benchmarked against the WHO 24-hour guideline (15 µg/m³). Hours beyond the CAMS horizon are left blank rather than extrapolated.</p>
-      <div class="chartcard">
-        <div class="chartwrap">
-          <canvas id="chart" aria-label="Hourly PM2.5 forecast for Cairo" role="img"></canvas>
-          <div class="tip" id="tip" hidden></div>
-        </div>
+    <section id="now" class="kpis" aria-label="Current conditions">
+      <div class="kpi"><div class="hd"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/></svg><span>Right now</span></div><div class="v" id="kNow">–</div><div class="ft" id="fNow">waiting for the first reading</div></div>
+      <div class="kpi"><div class="hd"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V8M7 13l5-5 5 5"/></svg><span>Peak next 24h</span></div><div class="v" id="kPeak">–</div><div class="ft" id="fPeak">–</div></div>
+      <div class="kpi"><div class="hd"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16M4 7h16M4 17h10"/></svg><span>Next 24h mean</span></div><div class="v" id="kMean">–</div><div class="ft" id="fMean">against the WHO 24-hour guideline</div></div>
+      <div class="kpi"><div class="hd"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Forecast covers</span></div><div class="v" id="kHours">–</div><div class="ft" id="fHours">hours from now, then it stops</div></div>
+    </section>
+
+    <div class="grid">
+      <section id="hourly" class="card s7">
+        <div class="hd"><h2>Hourly PM2.5</h2><div class="sub" id="hourlySub">CAMS forecast for Cairo</div></div>
+        <div class="chart h-a" id="cLine"></div>
         <div class="legend">
-          <span><i></i>Hourly PM2.5</span>
-          <span><i class="dash"></i>WHO 24-hour guideline, 15 µg/m³</span>
-          <span><i class="edge"></i>Beyond the CAMS forecast</span>
+          <span><i style="background:#56606B"></i>Hourly PM2.5</span>
+          <span><i style="background:#C98A2E"></i>WHO 24-hour guideline, 15 µg/m³</span>
         </div>
-      </div>
-      <div class="scroll">
-        <table id="days">
-          <caption id="days-cap">Daily summary, computed from the hourly series above.</caption>
-          <thead><tr><th>Day</th><th class="n">Mean</th><th class="n">Low</th><th class="n">High</th><th class="n">Hours over 15</th><th>Band</th></tr></thead>
-          <tbody><tr><td colspan="6" class="dimmer">Waiting for data…</td></tr></tbody>
-        </table>
-      </div>
+        <div class="note" id="lineNote">The line stops where the service's coverage stops. Nothing is padded after that point.</div>
+      </section>
+
+      <section id="daily" class="card s5">
+        <div class="hd"><h2>Day by day</h2><div class="sub">computed from the hourly series</div></div>
+        <div class="tblwrap" tabindex="0" role="region" aria-label="Daily summary table">
+          <table><caption class="sr">Daily mean, maximum and multiple of the WHO 24-hour guideline, computed from the hourly forecast.</caption>
+          <thead><tr><th scope="col">Day</th><th scope="col">Mean</th><th scope="col">Max</th><th scope="col">× guideline</th></tr></thead>
+          <tbody id="dailyRows"><tr><td colspan="4" style="color:var(--muted)">waiting for the forecast</td></tr></tbody></table>
+        </div>
+        <div class="note">The mean is over the hours the forecast covers in that day, so a partial first or last day is not comparable with a full one.</div>
+      </section>
+
+      <section id="model" class="card s12">
+        <div class="hd"><h2>Offline model check</h2><div class="sub">not a live forecast</div></div>
+        <div class="tblwrap" tabindex="0" role="region" aria-label="Model evaluation table">
+          <table><caption class="sr">Held-out errors for each model trained on 2024 hourly Cairo data, scored on the test year.</caption>
+          <thead><tr><th scope="col">Model</th><th scope="col">MAE</th><th scope="col">RMSE</th><th scope="col">R²</th><th scope="col">Skill vs persistence</th></tr></thead>
+          <tbody id="modelRows"></tbody></table>
+        </div>
+        <div class="note" id="modelNote"></div>
+      </section>
+
+      <section id="method" class="card s12">
+        <div class="hd"><h2>What this page is</h2></div>
+        <div class="note" style="font-size:12px">
+          The chart is a forecast, not a measurement: it is the CAMS model's hourly PM2.5 for Cairo, fetched in your browser from Open-Meteo, and it is drawn only where the service returns values. The status pill tells you whether the last fetch worked, and if it did not, the page says so instead of showing a guess.
+          <br><br>
+          The table below it is a separate thing: a GRU and a ridge regression trained here on 2024 hourly data and scored against a held-out year. It is an evaluation of method, never a live number, and it never appears on the chart. The two are kept apart on purpose.
+        </div>
+      </section>
     </div>
-  </section>
+    <p class="src">Forecast: CAMS air-quality forecast via the Open-Meteo API, no key, read directly by this page. WHO guideline: 15 µg/m³ as a 24-hour mean. Model scores: computed in the repository from 2024 hourly data for Cairo; see the code for the split.</p>
+  </main>
+</div>
 
-  <section id="s-layers">
-    <div class="wrap">
-      <h2><span class="num">02</span> Three things on this page, kept apart</h2>
-      <p class="lede">The numbers above come from a forecast service. The numbers further down come from a model trained here on 2024 data. They are never blended, averaged or drawn as one line, because they answer different questions and one of them is not a forecast at all.</p>
-      <div class="cards">
-        <div class="card">
-          <span class="k">Layer 1</span>
-          <h3>Current conditions</h3>
-          <p>The CAMS value for this hour, as the forecast service publishes it. One number, one timestamp, no smoothing.</p>
-          <p class="src">Source: Open-Meteo air-quality API, CAMS global forecast. Grid value for the Cairo cell.</p>
-        </div>
-        <div class="card">
-          <span class="k">Layer 2</span>
-          <h3>Forecast ahead</h3>
-          <p>Hourly values into the future. The service's own coverage decides how far it reaches; when the values stop, the chart stops.</p>
-          <p class="src">Same source. Coverage is measured on this page every time it loads, not assumed to be seven full days.</p>
-        </div>
-        <div class="card">
-          <span class="k">Layer 3</span>
-          <h3>Our model, scored offline</h3>
-          <p>A GRU and a ridge regression trained on 2024 hourly data, scored against a held-out test year. It is an evaluation, not a live forecast, and it never appears on the chart above.</p>
-          <p class="src">Source: this repository, <span class="mono">metrics.json</span>, recomputed by the build script.</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section id="s-model">
-    <div class="wrap">
-      <h2><span class="num">03</span> Our model, scored on a held-out year</h2>
-      <p class="lede" id="model-lede"></p>
-      <div class="scroll">
-        <table id="models">
-          <caption id="models-cap"></caption>
-          <thead><tr><th>Model</th><th class="n">MAE</th><th class="n">RMSE</th><th class="n">R²</th><th class="n">Skill vs persistence</th></tr></thead>
-          <tbody id="models-body"></tbody>
-        </table>
-      </div>
-      <h3 style="margin-top:30px">Where the model earns its keep</h3>
-      <p style="max-width:66ch;color:var(--ink-2)" id="season-lede"></p>
-      <div class="bars" id="season-bars"></div>
-      <p class="note" id="model-note"></p>
-    </div>
-  </section>
-
-  <section id="s-method">
-    <div class="wrap">
-      <h2><span class="num">04</span> Method and limits</h2>
-      <div class="method-grid">
-        <div>
-          <h3>How the forecast arrives</h3>
-          <ul class="tight">
-            <li>The page calls the Open-Meteo air-quality API directly from the browser, with no key and no server of ours in between.</li>
-            <li>Coordinates are Cairo's centre, 30.04 N 31.24 E; the API returns the CAMS grid cell that contains them.</li>
-            <li>Nothing is cached on a server. What you see was fetched by your browser when the page loaded, or when you last pressed Refresh.</li>
-            <li>If the request fails, the page says so and shows the last successful reading with its time, never a made-up value.</li>
-          </ul>
-        </div>
-        <div>
-          <h3>What this cannot tell you</h3>
-          <ul class="tight">
-            <li>A grid cell is roughly 40 km across. Dust, traffic and street canyons vary inside that, so a monitor a few kilometres away can read differently.</li>
-            <li>CAMS forecasts are strongest for regional dust and weakest for local sources. Treat the number as a regional signal.</li>
-            <li>The forecast does not always reach seven days. The chart marks where it stops rather than extending a line.</li>
-            <li>The model score below is a 2024 result. It says how the model did on that year, not how it would do today.</li>
-          </ul>
-        </div>
-      </div>
-    </div>
-  </section>
-</main>
-
-<footer>
-  <div class="wrap">
-    <p>Air-quality data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>, from the <a href="https://atmosphere.copernicus.eu/" target="_blank" rel="noopener">Copernicus Atmosphere Monitoring Service</a> (CAMS) global forecast. Open-Meteo data is licensed CC BY 4.0.</p>
-    <p>Model results are computed in this repository from open hourly air-quality data for Cairo, 2024, and are reproduced by the build script on every deploy. The page is a static file; it holds no keys and no server.</p>
-    <p id="foot-state" class="dimmer"></p>
-  </div>
-</footer>
-
+<script>var MODEL = {
+  "hours_total": 26304,
+  "train_hours": 17472,
+  "test_hours": 8760,
+  "horizon_hours": 24,
+  "test_mean_pm25": 23.68642694063927,
+  "results": [
+    {
+      "model": "persistence (tomorrow = now)",
+      "mae": 6.594280821917808,
+      "rmse": 10.20932641707625,
+      "r2": 0.20253705276916334,
+      "skill_vs_persistence": 0.0
+    },
+    {
+      "model": "last 24h average",
+      "mae": 7.751223363774734,
+      "rmse": 11.341304999247894,
+      "r2": 0.015892833560253727,
+      "skill_vs_persistence": -0.17544635618360793
+    },
+    {
+      "model": "climatology by hour of day",
+      "mae": 9.128721069170556,
+      "rmse": 11.54762264439207,
+      "r2": -0.020238014295385076,
+      "skill_vs_persistence": -0.3843391441306043
+    },
+    {
+      "model": "ridge regression",
+      "mae": 6.619269606332505,
+      "rmse": 9.134730608000599,
+      "r2": 0.3615780318823666,
+      "skill_vs_persistence": -0.0037894631862871453
+    },
+    {
+      "model": "GRU (48h lookback)",
+      "mae": 6.376093864440918,
+      "rmse": 9.359390080460514,
+      "r2": 0.3256457448005676,
+      "skill_vs_persistence": 0.03308730146154659
+    }
+  ],
+  "seasonal_skill": [
+    {
+      "season": "winter",
+      "hours": 2160,
+      "model_mae": 9.500666847622375,
+      "persistence_mae": 10.834444444444445,
+      "skill": 0.1231053058291317
+    },
+    {
+      "season": "spring",
+      "hours": 2208,
+      "model_mae": 7.199811111043308,
+      "persistence_mae": 7.250905797101449,
+      "skill": 0.0070466625119535165
+    },
+    {
+      "season": "summer",
+      "hours": 2208,
+      "model_mae": 4.062765386062166,
+      "persistence_mae": 3.789085144927536,
+      "skill": -0.07222858042686298
+    },
+    {
+      "season": "autumn",
+      "hours": 2184,
+      "model_mae": 5.767212662545574,
+      "persistence_mae": 4.5728937728937735,
+      "skill": -0.2611735476409336
+    }
+  ],
+  "best_model": "GRU (48h lookback)"
+};</script>
 <script>
-const MODEL = {"lede":"Two models were trained on Cairo hourly air-quality data and scored on a held-out test year: 8,760 hours, a 24-hour horizon, mean PM2.5 23.7 \u00b5g/m\u00b3. The baseline is persistence \u2014 tomorrow equals now \u2014 which is hard to beat on a series this stable. The GRU beats it by a small margin; the honest result is that the margin is small.","caption":"Error in \u00b5g/m\u00b3 on the held-out year. Skill is the share of the persistence error the model removes; a negative skill means the model is worse than doing nothing.","rows":[{"label":"Persistence (tomorrow = now)","mae":6.594,"rmse":10.209,"r2":0.2025,"skill":0.0,"best":false},{"label":"Last 24h average","mae":7.751,"rmse":11.341,"r2":0.0159,"skill":-0.1754,"best":false},{"label":"Climatology by hour of day","mae":9.129,"rmse":11.548,"r2":-0.0202,"skill":-0.3843,"best":false},{"label":"Ridge regression","mae":6.619,"rmse":9.135,"r2":0.3616,"skill":-0.0038,"best":false},{"label":"GRU (48h lookback)","mae":6.376,"rmse":9.359,"r2":0.3256,"skill":0.0331,"best":true}],"seasonLede":"The same skill, split by season. The model wins where the air is changeable and loses where it is not, which is the useful finding: it is not a better forecast everywhere, it is a better forecast in winter and spring.","seasons":[{"season":"Winter","skill":0.1231,"hours":2160},{"season":"Spring","skill":0.007,"hours":2208},{"season":"Summer","skill":-0.0722,"hours":2208},{"season":"Autumn","skill":-0.2612,"hours":2184}],"note":"Seasons are calendar quarters of the test year (2,160 to 2,208 hours each). Every figure on this page is recomputed by build_demo.py from metrics.json and the build fails if one moves, so the numbers here are the numbers train.py produced."};
+var API = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=30.0444&longitude=31.2357&hourly=pm2_5&current=pm2_5&timezone=Africa%2FCairo&forecast_days=7";
+var WHO = 15;
+var CACHE_KEY = "cairo-pm25-v1";
+var state = { at:null, error:null, hourly:null, current:null, loading:false };
 
-const API = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=30.0444&longitude=31.2357&hourly=pm2_5%2Cpm10%2Cnitrogen_dioxide%2Cozone%2Cdust&current=pm2_5%2Cpm10%2Cnitrogen_dioxide%2Cozone%2Cdust&timezone=Africa%2FCairo&forecast_days=7";
-const WHO24 = 15;
-const CACHE_KEY = "cairoAir.v1";
-const STALE_MIN = 120;
+function $(id){ return document.getElementById(id); }
+function fmt(n,d){ return n==null?'–':Number(n).toLocaleString('en-US',{minimumFractionDigits:d||0,maximumFractionDigits:d||0}); }
+function clock(iso){ var d=new Date(iso); return d.toLocaleString(undefined,{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}); }
+function dayKey(iso){ return iso.slice(0,10); }
+function dayLabel(k){ var d=new Date(k+'T12:00:00'); return d.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'}); }
 
-const $ = (id) => document.getElementById(id);
-const fmt = (v, d = 0) => (v == null || Number.isNaN(v)) ? "—" : v.toFixed(d);
-const num = (v, d = 0) => (v == null || Number.isNaN(v)) ? "—" : Number(v).toFixed(d);
-
-function band(v){
-  if (v == null) return {label:"no data", cls:""};
-  if (v <= 15) return {label:"within the WHO 24h guideline", cls:"ok"};
-  if (v <= 25) return {label:"above guideline, inside interim target 4", cls:"warn"};
-  if (v <= 37.5) return {label:"above interim target 4", cls:"warn"};
-  if (v <= 50) return {label:"above interim target 3", cls:"warn"};
-  if (v <= 75) return {label:"above interim target 2", cls:"bad"};
-  return {label:"above the weakest WHO interim target", cls:"bad"};
+function mount(el,draw){
+  var run=function(){var w=el.clientWidth,h=el.clientHeight;if(w>0&&h>0)el.innerHTML=draw(w,h);};
+  run();
+  if(window.ResizeObserver) new ResizeObserver(run).observe(el);
+  else window.addEventListener('resize',run);
+  return run;
+}
+function nice(lo,hi,n){
+  var span=hi-lo||1, step=Math.pow(10,Math.floor(Math.log10(span/n)));
+  var err=span/n/step, mult=err>=7.5?10:err>=3.5?5:err>=1.5?2:1;
+  step*=mult; var mn=Math.floor(lo/step)*step, mx=Math.ceil(hi/step)*step, ticks=[];
+  for(var v=mn;v<=mx+1e-9;v+=step) ticks.push(+v.toFixed(6));
+  return {lo:mn,hi:mx,ticks:ticks};
 }
 
-let state = { payload:null, at:null, loading:false, error:null, source:"live" };
-
-function localTime(iso){
-  const d = new Date(iso);
-  return d.toLocaleString(undefined, {weekday:"short", day:"numeric", month:"short", hour:"2-digit", minute:"2-digit"});
+/* ---------- the fetch, kept honest: real API, real failure states, no invented values ---------- */
+function setStatus(){
+  var el=$('status');
+  if(state.loading){ el.className='pill'; el.innerHTML='<i></i>Updating'; return; }
+  if(state.error && !state.at){ el.className='pill off'; el.innerHTML='<i></i>Offline'; return; }
+  if(state.error && state.at){ el.className='pill stale'; el.innerHTML='<i></i>Stale'; return; }
+  if(!state.at){ el.className='pill'; el.innerHTML='<i></i>Connecting'; return; }
+  var age=(Date.now()-state.at)/60000;
+  if(age>90){ el.className='pill stale'; el.innerHTML='<i></i>Stale'; }
+  else { el.className='pill live'; el.innerHTML='<i></i>Live'; }
 }
-
-function save(payload){
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), payload })); } catch(e){}
+function showNotice(html, bad){
+  var n=$('notice');
+  if(!html){ n.hidden=true; n.innerHTML=''; return; }
+  n.hidden=false; n.className='notice'+(bad?' bad':''); n.innerHTML=html;
+}
+function saveCache(){
+  try{ localStorage.setItem(CACHE_KEY, JSON.stringify({at:state.at, hourly:state.hourly, current:state.current})); }catch(e){}
 }
 function loadCache(){
-  try {
-    const raw = localStorage.getItem(CACHE_KEY);
-    if (!raw) return null;
-    const o = JSON.parse(raw);
-    if (!o || !o.payload) return null;
-    return o;
-  } catch(e){ return null; }
+  try{
+    var o=JSON.parse(localStorage.getItem(CACHE_KEY)||'null');
+    if(!o||!o.hourly) return false;
+    state.at=o.at; state.hourly=o.hourly; state.current=o.current; return true;
+  }catch(e){ return false; }
 }
-
-function setStatus(){
-  const el = $("status");
-  if (state.loading){ el.className = "pill"; el.textContent = "Updating"; return; }
-  if (state.error && !state.at){ el.className = "pill off"; el.textContent = "Offline"; return; }
-  if (state.error){ el.className = "pill stale"; el.textContent = "Stale"; return; }
-  if (!state.at){ el.className = "pill"; el.textContent = "Connecting"; return; }
-  const ageMin = (Date.now() - state.at) / 60000;
-  if (ageMin > STALE_MIN){ el.className = "pill stale"; el.textContent = "Stale"; }
-  else { el.className = "pill live"; el.textContent = "Live"; }
-}
-
-function banner(){
-  const box = $("banner"), inner = $("banner-inner");
-  if (state.error && state.at){
-    inner.className = "inner info";
-    inner.innerHTML = '<b>The refresh did not go through.</b> ' + state.error +
-      ' What you see below is the last successful reading, from ' + localTime(new Date(state.at).toISOString()) +
-      '. <div class="row"><button class="btn ghost" type="button" id="retry">Try again</button></div>';
-    box.hidden = false;
-    const r = $("retry"); if (r) r.onclick = refresh;
-  } else if (state.error && !state.at){
-    inner.className = "inner";
-    inner.innerHTML = '<b>No data yet.</b> ' + state.error +
-      ' The page will not invent a number. <div class="row"><button class="btn ghost" type="button" id="retry">Try again</button></div>';
-    box.hidden = false;
-    const r = $("retry"); if (r) r.onclick = refresh;
-  } else {
-    box.hidden = true;
-  }
-}
-
-function renderNow(){
-  const p = state.payload;
-  if (!p || !p.current){
-    $("now-val").textContent = "—";
-    $("now-band").textContent = "waiting for data";
-    $("now-band").className = "tag";
-    return;
-  }
-  const c = p.current;
-  $("now-val").textContent = num(c.pm2_5, 0);
-  const b = band(c.pm2_5);
-  const tag = $("now-band");
-  tag.textContent = b.label;
-  tag.className = "tag " + b.cls;
-  const when = c.time ? localTime(c.time) : "";
-  $("now-time").textContent = when
-    ? "CAMS value for " + when + " · fetched " + localTime(new Date(state.at).toISOString())
-    : "fetched " + localTime(new Date(state.at).toISOString());
-  const rows = [["PM10", c.pm10], ["Dust", c.dust], ["NO₂", c.nitrogen_dioxide], ["Ozone", c.ozone]];
-  $("now-grid").innerHTML = rows.map(([k, v]) =>
-    '<div><dt>' + k + '</dt><dd>' + num(v, 1) + '</dd></div>').join("");
-}
-
-function series(){
-  const p = state.payload;
-  if (!p || !p.hourly || !p.hourly.time) return null;
-  const times = p.hourly.time, vals = p.hourly.pm2_5;
-  const last = (() => { for (let i = vals.length - 1; i >= 0; i--) if (vals[i] != null) return i; return -1; })();
-  return { times, vals, last };
-}
-
-function renderLede(){
-  const s = series();
-  const el = $("forecast-lede");
-  if (!s || s.last < 0){ el.textContent = "Hourly PM2.5 as the CAMS forecast has it, with the WHO 24-hour guideline drawn across it and the point where the forecast runs out marked rather than padded."; return; }
-  const covered = s.last + 1;
-  const total = s.times.length;
-  const end = s.times[s.last];
-  el.innerHTML = "Hourly PM2.5 as the CAMS forecast has it, with the WHO 24-hour guideline drawn across it. " +
-    "The service returned <b>" + covered + " of " + total + " hours</b>; the forecast ends at <b>" + localTime(end) + "</b>, and everything past that is left blank.";
-}
-
-function renderDays(){
-  const s = series();
-  const body = $("days").querySelector("tbody");
-  if (!s || s.last < 0){
-    body.innerHTML = '<tr><td colspan="6" class="dimmer">No hourly series to summarise.</td></tr>';
-    $("days-cap").textContent = "Daily summary, computed from the hourly series above.";
-    return;
-  }
-  const byDay = new Map();
-  s.times.forEach((t, i) => {
-    const v = s.vals[i];
-    const day = t.slice(0, 10);
-    if (!byDay.has(day)) byDay.set(day, { vals: [], hours: 0 });
-    const d = byDay.get(day);
-    d.hours++;
-    if (v != null) d.vals.push(v);
-  });
-  const rows = [];
-  byDay.forEach((d, day) => {
-    if (!d.vals.length){
-      rows.push('<tr><td>' + dayLabel(day) + '</td><td class="n dimmer">—</td><td class="n dimmer">—</td><td class="n dimmer">—</td><td class="n dimmer">—</td><td class="dimmer">outside the forecast</td></tr>');
-      return;
+function refresh(){
+  state.loading=true; state.error=null; setStatus();
+  fetch(API, {cache:'no-store'}).then(function(r){
+    if(!r.ok) throw new Error('the service answered ' + r.status);
+    return r.json();
+  }).then(function(p){
+    if(!p || !p.hourly || !p.hourly.time) throw new Error('the response had no hourly series');
+    state.hourly={ time:p.hourly.time, pm:p.hourly.pm2_5 };
+    state.current=(p.current && p.current.pm2_5!=null) ? {v:p.current.pm2_5, t:p.current.time} : null;
+    state.at=Date.now(); state.loading=false; state.error=null;
+    saveCache(); showNotice(''); setStatus(); renderAll();
+  }).catch(function(e){
+    state.loading=false; state.error=e.message||String(e);
+    setStatus();
+    if(state.at){
+      showNotice('<b>The refresh did not go through.</b> ' + state.error + ' What is shown below is the last successful reading, from ' + clock(new Date(state.at).toISOString()) + '.', false);
+      renderAll();
+    } else {
+      showNotice('<b>No data yet.</b> ' + state.error + ' The chart stays empty rather than showing a number the service did not send.', true);
+      renderAll();
     }
-    const mean = d.vals.reduce((a, b) => a + b, 0) / d.vals.length;
-    const lo = Math.min(...d.vals), hi = Math.max(...d.vals);
-    const over = d.vals.filter((v) => v > WHO24).length;
-    const b = band(mean);
-    const partial = d.vals.length < d.hours ? ' <span class="dimmer">(' + d.vals.length + '/' + d.hours + 'h)</span>' : '';
-    rows.push('<tr><td>' + dayLabel(day) + partial + '</td><td class="n">' + num(mean, 1) +
-      '</td><td class="n">' + num(lo, 0) + '</td><td class="n">' + num(hi, 0) +
-      '</td><td class="n">' + over + '</td><td><span class="tag ' + b.cls + '">' + b.label + '</span></td></tr>');
   });
-  body.innerHTML = rows.join("");
-  $("days-cap").textContent = "Daily summary, computed from the hourly series above. Bands use the WHO 2021 24-hour air-quality guideline (15 µg/m³) and its interim targets.";
 }
 
-function dayLabel(day){
-  const d = new Date(day + "T12:00:00");
-  return d.toLocaleDateString(undefined, { weekday:"short", day:"numeric", month:"short" });
-}
-
-/* ---------- chart ---------- */
-const canvas = $("chart");
-let geo = null;
-
-function fit(){
-  if (!canvas.dataset.h){
-    const cssH = parseFloat(getComputedStyle(canvas).height) || 320;
-    canvas.dataset.h = String(cssH);
+/* ---------- charts ---------- */
+var cLine = mount($('cLine'), function(w,h){
+  if(!state.hourly) return '<svg viewBox="0 0 '+w+' '+h+'"></svg>';
+  var t=state.hourly.time, v=state.hourly.pm;
+  var m={l:40,r:12,t:10,b:22}, iw=Math.max(10,w-m.l-m.r), ih=Math.max(10,h-m.t-m.b), out='';
+  var maxV=Math.max(WHO*1.5, Math.max.apply(null, v.filter(function(x){return x!=null;})));
+  var sc=nice(0,maxV,4);
+  sc.ticks.forEach(function(q){ var y=m.t+ih-q/sc.hi*ih;
+    out += '<line x1="'+m.l+'" x2="'+(w-m.r)+'" y1="'+y+'" y2="'+y+'" class="grid"/>' +
+           '<text x="'+(m.l-6)+'" y="'+(y+3)+'" text-anchor="end">'+q+'</text>'; });
+  var X=function(i){ return m.l + i/(t.length-1)*iw; };
+  var Y=function(val){ return m.t + ih - val/sc.hi*ih; };
+  var pts=[]; var last=-1;
+  v.forEach(function(val,i){ if(val!=null){ pts.push([X(i),Y(val)]); last=i; } });
+  out += '<path d="'+pts.map(function(p,i){ return (i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1); }).join(' ')+'" fill="none" stroke="#56606B" stroke-width="1.9" stroke-linejoin="round"/>';
+  var wy=Y(WHO);
+  out += '<line x1="'+m.l+'" x2="'+(w-m.r)+'" y1="'+wy+'" y2="'+wy+'" stroke="#C98A2E" stroke-width="1.3" stroke-dasharray="5 4"/>';
+  if(last>=0 && last<t.length-1){
+    out += '<line x1="'+X(last)+'" x2="'+X(last)+'" y1="'+m.t+'" y2="'+(m.t+ih)+'" stroke="#A8453A" stroke-dasharray="3 3" opacity=".8"/>';
+    out += '<text x="'+(X(last)-6)+'" y="'+(m.t+12)+'" text-anchor="end" class="lab">forecast ends</text>';
   }
-  const cssH = parseFloat(canvas.dataset.h);
-  const cssW = canvas.clientWidth || canvas.parentElement.clientWidth || 800;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = Math.round(cssW * dpr);
-  canvas.height = Math.round(cssH * dpr);
-  canvas.style.height = cssH + "px";
-  const ctx = canvas.getContext("2d");
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  return { ctx, w: cssW, h: cssH };
-}
-
-function drawChart(){
-  const s = series();
-  const { ctx, w, h } = fit();
-  ctx.clearRect(0, 0, w, h);
-  const padL = 44, padR = 14, padT = 18, padB = 46;
-  const iw = w - padL - padR, ih = h - padT - padB;
-  if (!s || s.last < 0){
-    ctx.fillStyle = "#6a747d"; ctx.font = "14px system-ui, sans-serif";
-    ctx.fillText("No series to draw yet.", padL, padT + 20);
-    geo = null;
-    return;
-  }
-  const vals = s.vals;
-  const maxV = Math.max(WHO24 * 2, ...vals.filter((v) => v != null));
-  const top = Math.ceil(maxV / 25) * 25;
-  const x = (i) => padL + (iw * i) / (vals.length - 1);
-  const y = (v) => padT + ih - (ih * Math.min(v, top)) / top;
-
-  // day bands
-  const days = [...new Set(s.times.map((t) => t.slice(0, 10)))];
-  const WD = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
-  const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-  ctx.font = "11px system-ui, sans-serif";
-  days.forEach((day, k) => {
-    const first = s.times.findIndex((t) => t.startsWith(day));
-    if (first < 0) return;
-    const x0 = x(first);
-    if (k % 2 === 1){
-      ctx.fillStyle = "rgba(13,90,88,0.035)";
-      ctx.fillRect(x0, padT, Math.max(2, iw / days.length), ih);
-    }
-    // day boundary
-    if (k > 0){
-      ctx.strokeStyle = "#e0dbcf"; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(Math.round(x0) + .5, padT); ctx.lineTo(Math.round(x0) + .5, padT + ih); ctx.stroke();
-    }
-    const d = new Date(day + "T12:00:00");
-    const label = WD[d.getDay()] + " " + d.getDate() + " " + MON[d.getMonth()];
-    ctx.fillStyle = "#3d474f";
-    const tw = ctx.measureText(label).width;
-    const lx = Math.min(Math.max(x0 + 4, padL), w - padR - tw);
-    ctx.fillText(label, lx, padT + ih + 30);
+  var seen={};
+  t.forEach(function(iso,i){
+    var k=dayKey(iso);
+    if(!seen[k] && new Date(iso).getHours()===0){ seen[k]=1;
+      out += '<text x="'+X(i)+'" y="'+(m.t+ih+14)+'" text-anchor="middle" class="lab">'+dayLabel(k).split(',')[0]+'</text>'; }
   });
-
-  // hour ticks and labels
-  const step = w < 560 ? 12 : 6;
-  ctx.font = "10px ui-monospace, monospace";
-  s.times.forEach((t, i) => {
-    const hh = Number(t.slice(11, 13));
-    if (hh % step !== 0) return;
-    const px = Math.round(x(i)) + .5;
-    ctx.strokeStyle = "#e8e3d8"; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(px, padT + ih); ctx.lineTo(px, padT + ih + 5); ctx.stroke();
-    const lbl = (hh < 10 ? "0" : "") + hh;
-    const tw = ctx.measureText(lbl).width;
-    ctx.fillStyle = "#8a9299";
-    ctx.fillText(lbl, Math.min(Math.max(px - tw / 2, padL), w - padR - tw), padT + ih + 16);
-  });
-
-  // grid
-  ctx.strokeStyle = "#e8e3d8"; ctx.lineWidth = 1;
-  ctx.fillStyle = "#6a747d"; ctx.font = "11px ui-monospace, monospace";
-  for (let v = 0; v <= top; v += 25){
-    const yy = Math.round(y(v)) + .5;
-    ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(w - padR, yy); ctx.stroke();
-    ctx.fillText(String(v), 8, yy + 4);
-  }
-
-  // edge shading
-  const edgeX = x(s.last);
-  if (s.last < vals.length - 1){
-    ctx.save();
-    ctx.fillStyle = "rgba(106,116,125,0.10)";
-    ctx.fillRect(edgeX, padT, w - padR - edgeX, ih);
-    ctx.strokeStyle = "#b9b2a4"; ctx.setLineDash([3, 3]);
-    ctx.beginPath(); ctx.moveTo(edgeX + .5, padT); ctx.lineTo(edgeX + .5, padT + ih); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.font = "600 10.5px system-ui, sans-serif";
-    const txt = "CAMS forecast ends";
-    const tw = ctx.measureText(txt).width;
-    const bx = Math.min(edgeX + 7, w - padR - tw - 12);
-    ctx.fillStyle = "#fbf9f4";
-    ctx.fillRect(bx - 4, padT + 4, tw + 8, 17);
-    ctx.strokeStyle = "#d9d3c7"; ctx.setLineDash([]); ctx.strokeRect(bx - 4.5, padT + 3.5, tw + 9, 18);
-    ctx.fillStyle = "#6a747d";
-    ctx.fillText(txt, bx, padT + 16.5);
-    ctx.restore();
-  }
-
-  // guideline
-  const gy = Math.round(y(WHO24)) + .5;
-  ctx.strokeStyle = "#a9541f"; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.4;
-  ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(w - padR, gy); ctx.stroke();
-  ctx.setLineDash([]);
-
-  // area + line
-  ctx.beginPath();
-  let started = false;
-  for (let i = 0; i <= s.last; i++){
-    const v = vals[i]; if (v == null) continue;
-    const px = x(i), py = y(v);
-    if (!started){ ctx.moveTo(px, py); started = true; } else ctx.lineTo(px, py);
-  }
-  ctx.lineTo(x(s.last), padT + ih); ctx.lineTo(x(0), padT + ih); ctx.closePath();
-  ctx.fillStyle = "rgba(13,90,88,0.10)"; ctx.fill();
-
-  ctx.beginPath(); started = false;
-  for (let i = 0; i <= s.last; i++){
-    const v = vals[i]; if (v == null) continue;
-    const px = x(i), py = y(v);
-    if (!started){ ctx.moveTo(px, py); started = true; } else ctx.lineTo(px, py);
-  }
-  ctx.strokeStyle = "#0d5a58"; ctx.lineWidth = 1.8; ctx.stroke();
-
-  // x labels: every day at 00:00
-  ctx.fillStyle = "#6a747d"; ctx.font = "11px system-ui, sans-serif";
-  geo = { padL, padR, padT, padB, iw, ih, w, h, x, y, top, count: vals.length, last: s.last };
-}
-
-function hover(ev){
-  if (!geo){ return; }
-  const s = series(); if (!s) return;
-  const rect = canvas.getBoundingClientRect();
-  const px = ev.clientX - rect.left;
-  if (px < geo.padL || px > geo.w - geo.padR){ $("tip").hidden = true; return; }
-  const i = Math.round((px - geo.padL) / geo.iw * (geo.count - 1));
-  const v = s.vals[i];
-  const tip = $("tip");
-  if (v == null){
-    tip.hidden = false;
-    tip.style.left = Math.min(Math.max(px, 70), geo.w - 70) + "px";
-    tip.style.top = (geo.padT + 40) + "px";
-    tip.innerHTML = localTime(s.times[i]) + "<br><span class='dimmer'>no forecast</span>";
-    return;
-  }
-  tip.hidden = false;
-  tip.style.left = Math.min(Math.max(px, 70), geo.w - 70) + "px";
-  tip.style.top = Math.max(geo.y(v), 44) + "px";
-  tip.innerHTML = localTime(s.times[i]) + "<br><b>" + v.toFixed(1) + "</b> µg/m³";
-}
-let wasMobile = window.matchMedia("(max-width:860px)").matches;
-window.addEventListener("resize", () => {
-  const isMobile = window.matchMedia("(max-width:860px)").matches;
-  if (isMobile !== wasMobile){ delete canvas.dataset.h; wasMobile = isMobile; }
+  out += '<line x1="'+m.l+'" x2="'+(w-m.r)+'" y1="'+(m.t+ih)+'" y2="'+(m.t+ih)+'" class="axis"/>';
+  return '<svg viewBox="0 0 '+w+' '+h+'" width="100%" height="100%" role="img" aria-label="Hourly PM2.5 forecast with the WHO guideline">'+out+'</svg>';
 });
-canvas.addEventListener("mousemove", hover);
-canvas.addEventListener("mouseleave", () => { $("tip").hidden = true; });
 
-/* ---------- model layer ---------- */
+/* ---------- the rest ---------- */
+function renderKpis(){
+  var now = state.current ? state.current.v : null;
+  if(now==null && state.hourly){
+    var v=state.hourly.pm;
+    for(var i=0;i<v.length;i++){ if(v[i]!=null){ now=v[i]; break; } }
+  }
+  $('kNow').innerHTML = (now==null?'–':fmt(now,1)) + '<small>µg/m³</small>';
+  $('fNow').textContent = state.current ? 'as of ' + clock(state.current.t) : (state.at ? 'from the last good reading' : 'waiting for the first reading');
+
+  if(state.hourly){
+    var v=state.hourly.pm, t=state.hourly.time;
+    var start=0; for(var i=0;i<v.length;i++){ if(v[i]!=null){ start=i; break; } }
+    var win=v.slice(start, start+24).filter(function(x){ return x!=null; });
+    var peak=win.length?Math.max.apply(null,win):null;
+    var mean=win.length?win.reduce(function(a,b){return a+b;},0)/win.length:null;
+    var peakAt=null;
+    v.forEach(function(x,i){ if(x!=null && x===peak && i>=start && i<start+24 && peakAt===null) peakAt=t[i]; });
+    $('kPeak').innerHTML = (peak==null?'–':fmt(peak,1)) + '<small>µg/m³</small>';
+    $('fPeak').textContent = peakAt ? 'at ' + clock(peakAt) : '–';
+    $('kMean').innerHTML = (mean==null?'–':fmt(mean,1)) + '<small>µg/m³</small>';
+    $('fMean').textContent = mean==null ? '–' : fmt(mean/WHO,1) + '× the WHO 24-hour guideline of 15';
+    var covered=v.filter(function(x){ return x!=null; }).length;
+    $('kHours').innerHTML = fmt(covered) + '<small>hours</small>';
+    $('fHours').textContent = 'then the line stops, nothing padded';
+    $('hourlySub').textContent = 'CAMS forecast, ' + fmt(covered) + ' hourly values';
+
+    var days={};
+    t.forEach(function(iso,i){
+      var k=dayKey(iso), x=v[i];
+      if(x==null) return;
+      if(!days[k]) days[k]={sum:0,n:0,max:-Infinity};
+      days[k].sum+=x; days[k].n++; if(x>days[k].max) days[k].max=x;
+    });
+    var keys=Object.keys(days).sort();
+    $('dailyRows').innerHTML = keys.map(function(k){
+      var d=days[k], mean=d.sum/d.n;
+      return '<tr><td>'+dayLabel(k)+'</td><td>'+fmt(mean,1)+'</td><td>'+fmt(d.max,1)+'</td><td>'+fmt(mean/WHO,1)+'×</td></tr>';
+    }).join('') || '<tr><td colspan="4" style="color:var(--muted)">no hours in the response</td></tr>';
+  }
+}
+
 function renderModel(){
-  const m = MODEL;
-  $("model-lede").innerHTML = m.lede;
-  $("models-cap").textContent = m.caption;
-  $("models-body").innerHTML = m.rows.map((r) => {
-    const cls = r.skill > 0 ? "" : " dimmer";
-    return '<tr class="' + cls.trim() + '"><td>' + r.label + (r.best ? ' <span class="tag ok">best</span>' : '') +
-      '</td><td class="n">' + r.mae.toFixed(2) + '</td><td class="n">' + r.rmse.toFixed(2) +
-      '</td><td class="n">' + r.r2.toFixed(3) + '</td><td class="n">' + (r.skill === 0 ? "—" : (r.skill * 100).toFixed(1) + "%") + '</td></tr>';
-  }).join("");
-  $("season-lede").textContent = m.seasonLede;
-  const maxAbs = Math.max(...m.seasons.map((s) => Math.abs(s.skill))) || 0.1;
-  $("season-bars").innerHTML = m.seasons.map((s) => {
-    const pct = Math.abs(s.skill) / maxAbs * 50;
-    const pos = s.skill >= 0;
-    const style = pos
-      ? 'left:50%;width:' + pct.toFixed(1) + '%'
-      : 'left:' + (50 - pct).toFixed(1) + '%;width:' + pct.toFixed(1) + '%';
-    return '<div class="bar"><span>' + s.season + '</span><span class="track"><span class="mid"></span>' +
-      '<span class="fill ' + (pos ? "pos" : "neg") + '" style="' + style + '"></span></span>' +
-      '<span class="val">' + (s.skill * 100).toFixed(1) + '%</span></div>';
-  }).join("");
-  $("model-note").textContent = m.note;
+  var rows = MODEL.results || [];
+  var best = null;
+  rows.forEach(function(r){ if(r.rmse!=null && (best===null || r.rmse<best.rmse)) best=r; });
+  $('modelRows').innerHTML = rows.map(function(r){
+    return '<tr class="'+(r===best?'best':'')+'"><td>'+r.model+'</td><td>'+fmt(r.mae,2)+'</td><td>'+fmt(r.rmse,2)+'</td><td>'+fmt(r.r2,3)+'</td><td>'+(r.skill_vs_persistence==null?'–':(r.skill_vs_persistence>0?'+':'')+fmt(r.skill_vs_persistence*100,1)+'%')+'</td></tr>';
+  }).join('');
+  $('modelNote').textContent = 'Trained on ' + fmt(MODEL.train_hours) + ' hours and scored on ' + fmt(MODEL.test_hours) + ' held-out hours, at a ' + MODEL.horizon_hours + '-hour horizon. Test mean PM2.5 was ' + fmt(MODEL.test_mean_pm25,1) + ' µg/m³, so an MAE of 6 to 9 is a large fraction of the level being predicted. Best held-out RMSE: ' + (best?best.model:'–') + '.';
 }
 
-/* ---------- fetch ---------- */
-function render(){
-  renderNow(); renderLede(); renderDays(); drawChart(); setStatus(); banner();
-  $("foot-state").textContent = state.at
-    ? "Last successful fetch: " + localTime(new Date(state.at).toISOString()) + " · source: Open-Meteo air-quality API"
-    : "No successful fetch yet in this browser.";
-}
+function renderAll(){ renderKpis(); cLine(); }
 
-async function refresh(){
-  if (state.loading) return;
-  state.loading = true; state.error = null;
-  $("refresh").disabled = true;
-  setStatus(); banner();
-  if (!state.payload){
-    $("now-val").textContent = "—";
-    $("now-time").textContent = "Fetching the latest forecast…";
-  }
-  try {
-    const res = await fetch(API, { cache: "no-store" });
-    if (!res.ok) throw new Error("The service answered " + res.status + " " + res.statusText + ".");
-    const data = await res.json();
-    if (!data || !data.hourly || !data.current) throw new Error("The response did not contain an hourly series.");
-    state.payload = data; state.at = Date.now(); state.error = null;
-    save(data);
-  } catch (err){
-    state.error = (err && err.message) ? err.message : "The request failed.";
-  } finally {
-    state.loading = false;
-    $("refresh").disabled = false;
-    render();
-  }
-}
-
-$("refresh").addEventListener("click", refresh);
-window.addEventListener("resize", () => { drawChart(); });
-
-const cached = loadCache();
-if (cached){ state.payload = cached.payload; state.at = cached.at; }
+$('refresh').addEventListener('click', refresh);
+setInterval(setStatus, 60000);
 renderModel();
-requestAnimationFrame(() => { render(); refresh(); });
+if(loadCache()){ setStatus(); renderAll(); }
+refresh();
+
+(function navActive(){
+  var links=[].slice.call(document.querySelectorAll('.nav a'));
+  var secs=links.map(function(a){ return document.getElementById(a.dataset.sec); });
+  function setActive(){
+    var y=window.scrollY+150, cur=secs[0];
+    secs.forEach(function(s){ if(s && s.getBoundingClientRect().top+window.scrollY<=y) cur=s; });
+    var atBottom = window.innerHeight+window.scrollY >= document.body.scrollHeight-4;
+    if(atBottom) cur = secs[secs.length-1];
+    links.forEach(function(a){ a.classList.toggle('on', a.dataset.sec===(cur&&cur.id)); });
+  }
+  window.addEventListener('scroll',setActive,{passive:true});
+  window.addEventListener('resize',setActive);
+  setActive();
+})();
+
 </script>
 </body>
 </html>
